@@ -3681,6 +3681,13 @@ class EPGScreen(Screen):
         self._show_loading_state(msg)
         self._pending_fetch_mode = start_mode
 
+    @staticmethod
+    def _webif_base(cfg):
+        """Adres OpenWebif dekodera, z którego faktycznie pobrano listę kanałów (podstawowy lub zapasowy)."""
+        app = App.get_running_app()
+        active_ip = getattr(getattr(app, "main_screen", None), "_webif_active_ip", "") if app else ""
+        return f"http://{active_ip or cfg.get('ip', '')}:{cfg.get('web_port', '80')}"
+
     def _trigger_fetch_for_mode(self, mode):
         if mode == "multi":
             self._fetch_multi_epg()
@@ -3726,7 +3733,7 @@ class EPGScreen(Screen):
         rid = self._req_id
         sref = self.channel_item.get("sref", "")
         cfg = dict(App.get_running_app().config_data)
-        url = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/epgservice?sRef={urllib.parse.quote(sref, safe='')}"
+        url = f"{self._webif_base(cfg)}/api/epgservice?sRef={urllib.parse.quote(sref, safe='')}"
 
         def worker():
             evs, err_msg = [], ""
@@ -3737,7 +3744,7 @@ class EPGScreen(Screen):
                 if not evs and is_e2iplayer_sref(sref):
                     alt = short_sref(sref)
                     if alt and alt != sref:
-                        alt_url = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/epgservice?sRef={urllib.parse.quote(alt, safe='')}"
+                        alt_url = f"{self._webif_base(cfg)}/api/epgservice?sRef={urllib.parse.quote(alt, safe='')}"
                         req2 = make_webif_request(alt_url, cfg=cfg)
                         with urllib.request.urlopen(req2, timeout=6) as r2:
                             evs = clean_epg_events(json.loads(r2.read().decode("utf-8")).get("events", []))
@@ -3811,8 +3818,8 @@ class EPGScreen(Screen):
         rid = self._req_id
         cfg = dict(App.get_running_app().config_data)
         bref_q = urllib.parse.quote(self.bouquet_ref, safe="")
-        url_now = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/epgnow?bRef={bref_q}"
-        url_next = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/epgnext?bRef={bref_q}"
+        url_now = f"{self._webif_base(cfg)}/api/epgnow?bRef={bref_q}"
+        url_next = f"{self._webif_base(cfg)}/api/epgnext?bRef={bref_q}"
 
         def worker():
             now_map, next_map, err_msg = {}, {}, ""
@@ -3987,7 +3994,7 @@ class EPGScreen(Screen):
         rid = self._sim_req_id
         q = title.split(":")[0].strip() if ":" in title and len(title.split(":")[0].strip()) >= 5 else title
         cfg = dict(App.get_running_app().config_data)
-        url = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/epgsearch?search={urllib.parse.quote(q)}"
+        url = f"{self._webif_base(cfg)}/api/epgsearch?search={urllib.parse.quote(q)}"
 
         def worker():
             lines = []
@@ -4028,8 +4035,10 @@ class EPGScreen(Screen):
             self.toast_lbl.text = "Brak ID audycji do dodania timera."
             return
         cfg = dict(App.get_running_app().config_data)
-        url = f"http://{cfg.get('ip')}:{cfg.get('web_port', '80')}/api/timeraddbyeventid?sRef={urllib.parse.quote(sref, safe='')}&eventid={event_id}"
-        self.toast_lbl.text = "Wysyłam timer do dekodera..."
+        url = f"{self._webif_base(cfg)}/api/timeraddbyeventid?sRef={urllib.parse.quote(sref, safe='')}&eventid={event_id}"
+        target_host = urllib.parse.urlsplit(url).hostname or ""
+        on_backup = bool(target_host and target_host != (cfg.get("ip") or "").strip())
+        self.toast_lbl.text = f"Wysyłam timer do dekodera zapasowego ({target_host})..." if on_backup else "Wysyłam timer do dekodera..."
 
         def worker():
             msg = "Błąd dodawania timera"
